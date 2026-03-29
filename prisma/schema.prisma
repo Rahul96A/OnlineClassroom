@@ -1,0 +1,453 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ═══ AUTH (NextAuth Adapter) ═══
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ═══ USERS ═══
+
+enum UserRole {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          UserRole  @default(STUDENT)
+  bio           String?   @db.Text
+  phone         String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts              Account[]
+  sessions              Session[]
+  enrollments           Enrollment[]
+  taughtCourses         Course[]               @relation("CourseTeacher")
+  createdTests          Test[]                 @relation("TestCreator")
+  testAttempts          TestAttempt[]
+  sentMessages          Message[]              @relation("MessageSender")
+  channelMembers        ChannelMember[]
+  documents             Document[]
+  calendarEvents        CalendarEvent[]
+  classroomParticipants ClassroomParticipant[]
+}
+
+// ═══ ACADEMIC SESSIONS ═══
+
+model AcademicSession {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @db.Text
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean  @default(true)
+  isTemplate  Boolean  @default(false)
+  clonedFrom  String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  courses        Course[]
+  calendarEvents CalendarEvent[]
+
+  @@index([isTemplate])
+  @@index([isActive])
+}
+
+// ═══ COURSES ═══
+
+model Course {
+  id                String   @id @default(cuid())
+  title             String
+  description       String?  @db.Text
+  code              String
+  coverImage        String?
+  isPublished       Boolean  @default(false)
+  teacherId         String
+  academicSessionId String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  teacher           User              @relation("CourseTeacher", fields: [teacherId], references: [id])
+  academicSession   AcademicSession?  @relation(fields: [academicSessionId], references: [id])
+  enrollments       Enrollment[]
+  tests             Test[]
+  documents         Document[]
+  classroomSessions ClassroomSession[]
+  channels          Channel[]
+  calendarEvents    CalendarEvent[]
+
+  @@unique([code, academicSessionId])
+  @@index([teacherId])
+  @@index([academicSessionId])
+}
+
+model Enrollment {
+  id         String           @id @default(cuid())
+  userId     String
+  courseId    String
+  status     EnrollmentStatus @default(ACTIVE)
+  enrolledAt DateTime         @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  DROPPED
+  COMPLETED
+}
+
+// ═══ VIRTUAL CLASSROOM ═══
+
+model ClassroomSession {
+  id              String          @id @default(cuid())
+  title           String
+  courseId         String
+  status          ClassroomStatus @default(SCHEDULED)
+  scheduledAt     DateTime
+  startedAt       DateTime?
+  endedAt         DateTime?
+  whiteboardState Json?
+  metadata        Json?
+  createdAt       DateTime        @default(now())
+
+  course       Course                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  participants ClassroomParticipant[]
+  messages     Message[]               @relation("ClassroomMessages")
+
+  @@index([courseId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+enum ClassroomStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+}
+
+model ClassroomParticipant {
+  id                 String    @id @default(cuid())
+  userId             String
+  classroomSessionId String
+  joinedAt           DateTime  @default(now())
+  leftAt             DateTime?
+
+  user             User             @relation(fields: [userId], references: [id])
+  classroomSession ClassroomSession @relation(fields: [classroomSessionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, classroomSessionId])
+}
+
+// ═══ TESTS & QUESTIONS ═══
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  MULTIPLE_SELECT
+  TRUE_FALSE
+  SHORT_ANSWER
+  ESSAY
+  FILL_IN_BLANK
+}
+
+model QuestionBank {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @db.Text
+  courseId     String?
+  createdAt   DateTime @default(now())
+
+  questions Question[]
+
+  @@index([courseId])
+}
+
+model Question {
+  id             String       @id @default(cuid())
+  type           QuestionType
+  text           String       @db.Text
+  metadata       Json         @db.JsonB
+  points         Float        @default(1)
+  difficulty     Int          @default(1)
+  tags           String[]
+  questionBankId String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  questionBank  QuestionBank  @relation(fields: [questionBankId], references: [id], onDelete: Cascade)
+  testQuestions TestQuestion[]
+
+  @@index([questionBankId])
+  @@index([type])
+  @@index([difficulty])
+  @@index([tags])
+}
+
+model Test {
+  id          String     @id @default(cuid())
+  title       String
+  description String?    @db.Text
+  courseId     String
+  creatorId   String
+  status      TestStatus @default(DRAFT)
+  rules       Json       @db.JsonB
+  totalPoints Float      @default(0)
+  startAt     DateTime?
+  endAt       DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  course    Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  creator   User           @relation("TestCreator", fields: [creatorId], references: [id])
+  questions TestQuestion[]
+  attempts  TestAttempt[]
+  timers    TestTimer[]
+
+  @@index([courseId])
+  @@index([creatorId])
+  @@index([status])
+}
+
+enum TestStatus {
+  DRAFT
+  PUBLISHED
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+
+model TestQuestion {
+  id         String @id @default(cuid())
+  testId     String
+  questionId String
+  order      Int
+  points     Float?
+
+  test     Test     @relation(fields: [testId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id])
+
+  @@unique([testId, questionId])
+  @@unique([testId, order])
+  @@index([testId])
+}
+
+model TestAttempt {
+  id            String        @id @default(cuid())
+  testId        String
+  studentId     String
+  status        AttemptStatus @default(IN_PROGRESS)
+  questionOrder String[]
+  answers       Json          @db.JsonB @default("{}")
+  score         Float?
+  startedAt     DateTime      @default(now())
+  submittedAt   DateTime?
+  gradedAt      DateTime?
+  gradedBy      String?
+  metadata      Json?
+
+  test    Test @relation(fields: [testId], references: [id], onDelete: Cascade)
+  student User @relation(fields: [studentId], references: [id])
+
+  @@index([testId])
+  @@index([studentId])
+  @@index([testId, studentId])
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+  TIMED_OUT
+}
+
+model TestTimer {
+  id          String    @id @default(cuid())
+  testId      String
+  studentId   String
+  startedAt   DateTime  @default(now())
+  expiresAt   DateTime
+  isPaused    Boolean   @default(false)
+  pausedAt    DateTime?
+  totalPaused Int       @default(0)
+
+  test Test @relation(fields: [testId], references: [id], onDelete: Cascade)
+
+  @@unique([testId, studentId])
+  @@index([expiresAt])
+}
+
+// ═══ MESSAGING ═══
+
+enum ChannelType {
+  COURSE
+  DIRECT
+  GROUP
+  BULLETIN
+}
+
+model Channel {
+  id         String      @id @default(cuid())
+  name       String?
+  type       ChannelType
+  courseId    String?
+  isArchived Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+
+  course   Course?         @relation(fields: [courseId], references: [id])
+  members  ChannelMember[]
+  messages Message[]       @relation("ChannelMessages")
+
+  @@index([courseId])
+  @@index([type])
+}
+
+model ChannelMember {
+  id         String            @id @default(cuid())
+  channelId  String
+  userId     String
+  role       ChannelMemberRole @default(MEMBER)
+  joinedAt   DateTime          @default(now())
+  lastReadAt DateTime?
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId])
+}
+
+enum ChannelMemberRole {
+  ADMIN
+  MEMBER
+}
+
+model Message {
+  id                 String   @id @default(cuid())
+  content            String   @db.Text
+  senderId           String
+  channelId          String?
+  classroomSessionId String?
+  isPinned           Boolean  @default(false)
+  isEdited           Boolean  @default(false)
+  parentId           String?
+  attachments        Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  sender           User              @relation("MessageSender", fields: [senderId], references: [id])
+  channel          Channel?          @relation("ChannelMessages", fields: [channelId], references: [id])
+  classroomSession ClassroomSession? @relation("ClassroomMessages", fields: [classroomSessionId], references: [id])
+  parent           Message?          @relation("ThreadReplies", fields: [parentId], references: [id])
+  replies          Message[]         @relation("ThreadReplies")
+
+  @@index([channelId, createdAt])
+  @@index([classroomSessionId, createdAt])
+  @@index([senderId])
+}
+
+// ═══ DOCUMENTS ═══
+
+model Document {
+  id         String   @id @default(cuid())
+  name       String
+  url        String
+  key        String
+  type       String
+  size       Int
+  courseId    String?
+  uploadedBy String
+  createdAt  DateTime @default(now())
+
+  course   Course? @relation(fields: [courseId], references: [id])
+  uploader User    @relation(fields: [uploadedBy], references: [id])
+
+  @@index([courseId])
+  @@index([uploadedBy])
+}
+
+// ═══ CALENDAR ═══
+
+enum EventType {
+  CLASS
+  TEST
+  ASSIGNMENT
+  HOLIDAY
+  CUSTOM
+}
+
+model CalendarEvent {
+  id                String    @id @default(cuid())
+  title             String
+  description       String?   @db.Text
+  type              EventType @default(CUSTOM)
+  startTime         DateTime
+  endTime           DateTime?
+  isAllDay          Boolean   @default(false)
+  courseId           String?
+  academicSessionId String?
+  createdBy         String
+  metadata          Json?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  course          Course?          @relation(fields: [courseId], references: [id])
+  academicSession AcademicSession? @relation(fields: [academicSessionId], references: [id])
+  creator         User             @relation(fields: [createdBy], references: [id])
+
+  @@index([courseId])
+  @@index([startTime])
+  @@index([academicSessionId])
+}
