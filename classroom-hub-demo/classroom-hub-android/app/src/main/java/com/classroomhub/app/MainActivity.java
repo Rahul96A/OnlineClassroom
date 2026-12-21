@@ -13,11 +13,13 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.text.InputType;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -34,17 +36,21 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private String role = "Student";
     private String page = "Home";
+    private boolean loggedIn = false;
     private String lastAttachment = "";
     private Set<String> offlineItems = new HashSet<>();
     private LinearLayout root;
     private LinearLayout pageBody;
     private LinearLayout navBar;
+    private EditText loginEmail;
+    private EditText loginPassword;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("classroom_demo", MODE_PRIVATE);
         role = prefs.getString("role", "Student");
+        loggedIn = prefs.getBoolean("logged_in", false);
         lastAttachment = prefs.getString("attachment", "");
         offlineItems = new HashSet<>(prefs.getStringSet("offline", new HashSet<>()));
         getWindow().setStatusBarColor(PAPER);
@@ -61,6 +67,11 @@ public class MainActivity extends Activity {
             view.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
             return insets;
         });
+        if (!loggedIn) {
+            buildLoginScreen();
+            setContentView(root);
+            return;
+        }
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -107,6 +118,120 @@ public class MainActivity extends Activity {
         root.addView(navBar);
         setContentView(root);
         buildPage();
+    }
+
+    private void buildLoginScreen() {
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(dp(24), dp(24), dp(24), dp(24));
+        shell.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout brandRow = new LinearLayout(this);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView mark = text("C", 19, Color.WHITE, true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(round(GREEN, 15));
+        brandRow.addView(mark, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        brand.setPadding(dp(12), 0, 0, 0);
+        brand.addView(text("CLASSROOM HUB", 13, GREEN, true));
+        brand.addView(text("Your classroom, in one place", 11, MUTED, false));
+        brandRow.addView(brand);
+        shell.addView(brandRow);
+
+        TextView welcome = text("Welcome back", 28, INK, true);
+        LinearLayout.LayoutParams welcomeLp = new LinearLayout.LayoutParams(-1, -2);
+        welcomeLp.topMargin = dp(34);
+        shell.addView(welcome, welcomeLp);
+        TextView explainer = text("Sign in to continue learning or manage your batches.", 14, MUTED, false);
+        LinearLayout.LayoutParams explainerLp = new LinearLayout.LayoutParams(-1, -2);
+        explainerLp.topMargin = dp(6);
+        explainerLp.bottomMargin = dp(18);
+        shell.addView(explainer, explainerLp);
+
+        loginEmail = loginField("Email address", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        loginEmail.setText("student@classroom.demo");
+        shell.addView(loginEmail, new LinearLayout.LayoutParams(-1, dp(54)));
+        loginPassword = loginField("Password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        loginPassword.setText("learn123");
+        LinearLayout.LayoutParams passwordLp = new LinearLayout.LayoutParams(-1, dp(54));
+        passwordLp.topMargin = dp(10);
+        shell.addView(loginPassword, passwordLp);
+
+        TextView error = text("", 12, Color.rgb(176, 52, 52), false);
+        LinearLayout.LayoutParams errorLp = new LinearLayout.LayoutParams(-1, dp(24));
+        errorLp.topMargin = dp(3);
+        shell.addView(error, errorLp);
+        addLoginButton(shell, "Sign in", GREEN, Color.WHITE, () -> {
+            if (!attemptLogin(loginEmail.getText().toString(), loginPassword.getText().toString())) {
+                error.setText("That demo email and password do not match.");
+            }
+        });
+
+        LinearLayout demo = new LinearLayout(this);
+        demo.setOrientation(LinearLayout.VERTICAL);
+        demo.setPadding(dp(14), dp(13), dp(14), dp(13));
+        demo.setBackground(round(Color.WHITE, 18));
+        LinearLayout.LayoutParams demoLp = new LinearLayout.LayoutParams(-1, -2);
+        demoLp.topMargin = dp(18);
+        shell.addView(demo, demoLp);
+        demo.addView(text("DEMO ACCOUNTS", 10, GREEN, true));
+        demo.addView(text("Student  student@classroom.demo  ·  learn123", 11, INK, false));
+        TextView teacher = text("Teacher  teacher@classroom.demo  ·  teach123", 11, INK, false);
+        teacher.setPadding(0, dp(5), 0, 0);
+        demo.addView(teacher);
+        addLoginButton(shell, "Use teacher demo account", Color.WHITE, GREEN, () -> {
+            loginEmail.setText("teacher@classroom.demo");
+            loginPassword.setText("teach123");
+            error.setText("");
+        });
+        TextView footer = text("Local demo sign-in · no account or network required", 11, MUTED, false);
+        footer.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(-1, -2);
+        footerLp.topMargin = dp(15);
+        shell.addView(footer, footerLp);
+        root.addView(shell, new LinearLayout.LayoutParams(-1, -1));
+    }
+
+    private EditText loginField(String hint, int inputType) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setTextSize(14);
+        input.setTextColor(INK);
+        input.setHintTextColor(MUTED);
+        input.setHint(hint);
+        input.setInputType(inputType);
+        input.setPadding(dp(14), 0, dp(14), 0);
+        input.setBackground(round(Color.WHITE, 14));
+        return input;
+    }
+
+    private void addLoginButton(LinearLayout parent, String label, int bg, int fg, Runnable action) {
+        TextView button = text(label, 13, fg, true);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(10), 0, dp(10), 0);
+        button.setBackground(round(bg, 15));
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
+        lp.topMargin = dp(6);
+        parent.addView(button, lp);
+    }
+
+    private boolean attemptLogin(String email, String password) {
+        String normalizedEmail = email.trim().toLowerCase();
+        if (normalizedEmail.equals("student@classroom.demo") && password.equals("learn123")) {
+            role = "Student";
+        } else if (normalizedEmail.equals("teacher@classroom.demo") && password.equals("teach123")) {
+            role = "Teacher";
+        } else {
+            return false;
+        }
+        loggedIn = true;
+        page = "Home";
+        prefs.edit().putBoolean("logged_in", true).putString("role", role).apply();
+        render();
+        return true;
     }
 
     private View roleButton(String name) {
@@ -269,6 +394,11 @@ public class MainActivity extends Activity {
         simpleCard("Your offline library", offlineItems.size() + " sample items saved on this device", "Available without a connection");
         addSection("Help and privacy", "", null);
         simpleCard("Need a hand?", "Contact your institute administrator", "Classroom Hub demo");
+        addButton(pageBody, "Sign out", Color.WHITE, GREEN, v -> {
+            loggedIn = false;
+            prefs.edit().putBoolean("logged_in", false).apply();
+            render();
+        });
     }
 
     private void lessonCard(String id, String title, String subtitle) {
