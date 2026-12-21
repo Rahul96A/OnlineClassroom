@@ -8,6 +8,11 @@ import { GraduationCap, Plus, Copy } from "lucide-react";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 
+// Render per request: this page queries the database and reads no cookies or
+// headers, so Next.js would otherwise prerender it at build time, when
+// DATABASE_URL is not available.
+export const dynamic = "force-dynamic";
+
 export default async function SessionsPage() {
   const sessions = await getAcademicSessions();
 
