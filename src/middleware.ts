@@ -6,7 +6,10 @@ const adminRoutes = ["/admin"];
 
 export default auth((req) => {
   const { pathname } = req.nextUrl;
-  const isLoggedIn = !!req.auth;
+  // Require a user, not just a truthy req.auth: when Auth.js is misconfigured
+  // it sets req.auth to an error object ({ message }), which would otherwise
+  // let signed-out visitors through.
+  const isLoggedIn = !!req.auth?.user;
   const userRole = req.auth?.user?.role;
 
   // Allow public routes
