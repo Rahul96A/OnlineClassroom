@@ -1,0 +1,6 @@
+classroom-hub-android/.gradle/
+classroom-hub-android/build/
+classroom-hub-android/app/build/
+classroom-hub-android/local.properties
+classroom-hub-android/.idea/
+*.iml
